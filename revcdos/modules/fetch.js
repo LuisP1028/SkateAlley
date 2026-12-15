@@ -31,6 +31,79 @@ var Fetch = {
     }
 };
 
+var FetchGuard = {
+    MAX_PER_URL_FAILURES: 4,
+    MAX_GLOBAL_CONSECUTIVE_FAILURES: 12,
+    TUNNEL_REFRESH_COOLDOWN_MS: 30000,
+    BACKOFF_MS: [300, 900, 2200, 5000],
+    SUPPRESSED_RETRY_DELAY_MS: 15000,
+    perUrlFailures: new Map(),
+    consecutiveGlobalFailures: 0,
+    circuitBreakerOpen: false,
+    lastTunnelRefreshAt: 0,
+    tunnelRefreshInFlight: false,
+    recordSuccess(url) {
+        FetchGuard.perUrlFailures.delete(url);
+        FetchGuard.consecutiveGlobalFailures = 0;
+        FetchGuard.circuitBreakerOpen = false;
+        if (typeof window !== "undefined" && window.__REVCDOS_STATUS__) {
+            window.__REVCDOS_STATUS__.circuitBreakerTripped = false;
+        }
+    },
+    shouldBlock(url) {
+        if (FetchGuard.circuitBreakerOpen) return true;
+        return (FetchGuard.perUrlFailures.get(url) || 0) >= FetchGuard.MAX_PER_URL_FAILURES;
+    },
+    recordFailure(url, statusCode, reason) {
+        var nextUrlCount = (FetchGuard.perUrlFailures.get(url) || 0) + 1;
+        FetchGuard.perUrlFailures.set(url, nextUrlCount);
+        FetchGuard.consecutiveGlobalFailures += 1;
+
+        if (statusCode === 429 || FetchGuard.consecutiveGlobalFailures >= FetchGuard.MAX_GLOBAL_CONSECUTIVE_FAILURES) {
+            FetchGuard.circuitBreakerOpen = true;
+            if (typeof window !== "undefined" && window.__REVCDOS_STATUS__) {
+                window.__REVCDOS_STATUS__.circuitBreakerTripped = true;
+                window.__REVCDOS_STATUS__.lastError =
+                    (statusCode === 429 ? "HTTP 429 rate-limit circuit breaker tripped: " : "Asset stream circuit breaker tripped: ") +
+                    reason;
+            }
+            if (typeof window !== "undefined" && typeof window.__revcdosShowRuntimeError === "function") {
+                window.__revcdosShowRuntimeError(
+                    statusCode === 429
+                        ? "Asset requests were rate-limited (HTTP 429). Retries have been halted to protect the site."
+                        : "GTA: Vice City lost connection to the Server Mac asset tunnel after repeated failures (" + reason + ")."
+                );
+            }
+        } else if (
+            FetchGuard.consecutiveGlobalFailures >= 3 &&
+            !FetchGuard.tunnelRefreshInFlight &&
+            Date.now() - FetchGuard.lastTunnelRefreshAt >= FetchGuard.TUNNEL_REFRESH_COOLDOWN_MS &&
+            typeof window !== "undefined" &&
+            typeof window.__revcdosRefreshTunnelOrigin === "function"
+        ) {
+            FetchGuard.tunnelRefreshInFlight = true;
+            FetchGuard.lastTunnelRefreshAt = Date.now();
+            window.__revcdosRefreshTunnelOrigin()
+                .then(res => {
+                    if (res && res.refreshed) {
+                        FetchGuard.perUrlFailures.clear();
+                        FetchGuard.consecutiveGlobalFailures = 0;
+                        FetchGuard.circuitBreakerOpen = false;
+                    }
+                })
+                .catch(() => {})
+                .finally(() => {
+                    FetchGuard.tunnelRefreshInFlight = false;
+                });
+        }
+
+        var idx = Math.min(nextUrlCount - 1, FetchGuard.BACKOFF_MS.length - 1);
+        return FetchGuard.circuitBreakerOpen
+            ? FetchGuard.SUPPRESSED_RETRY_DELAY_MS
+            : FetchGuard.BACKOFF_MS[Math.max(0, idx)];
+    }
+};
+
 function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
     var url = HEAPU32[fetch + 8 >> 2];
     if (!url) {
@@ -57,6 +130,23 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
     var fetchAttrSynchronous = !!(fetchAttributes & 64);
     var userNameStr = userName ? UTF8ToString(userName) : undefined;
     var passwordStr = password ? UTF8ToString(password) : undefined;
+
+    if (FetchGuard.shouldBlock(url_)) {
+        if (typeof window !== "undefined" && window.__REVCDOS_STATUS__) {
+            window.__REVCDOS_STATUS__.suppressedRetriesCount =
+                (window.__REVCDOS_STATUS__.suppressedRetriesCount || 0) + 1;
+        }
+        HEAP16[fetch + 40 >> 1] = 4;
+        HEAP16[fetch + 42 >> 1] = 503;
+        stringToUTF8("Circuit Breaker Open", fetch + 44, 64);
+        if (fetchAttrSynchronous) {
+            onerror(fetch, "Circuit breaker open for " + url_);
+        } else {
+            setTimeout(() => onerror(fetch, "Circuit breaker open for " + url_), FetchGuard.SUPPRESSED_RETRY_DELAY_MS);
+        }
+        return
+    }
+
     var xhr = new XMLHttpRequest;
     xhr.withCredentials = !!HEAPU8[fetch_attr + 60];
     xhr.open(requestMethod, url_, !fetchAttrSynchronous, userNameStr, passwordStr);
@@ -108,22 +198,35 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
             HEAPU32[fetch + 200 >> 2] = ruPtr
         }
     }
+    function dispatchFailure(statusCode, reason, evt) {
+        var delayMs = FetchGuard.recordFailure(url_, statusCode, reason);
+        if (fetchAttrSynchronous || delayMs <= 0) {
+            onerror(fetch, evt);
+        } else {
+            setTimeout(() => {
+                if (!Fetch.xhrs.has(id)) return;
+                onerror(fetch, evt);
+            }, delayMs);
+        }
+    }
     xhr.onload = e => {
         if (!Fetch.xhrs.has(id)) {
             return
         }
         saveResponseAndStatus();
         if (xhr.status >= 200 && xhr.status < 300) {
+            FetchGuard.recordSuccess(url_);
             if (typeof window !== "undefined" && window.__REVCDOS_STATUS__) {
                 window.__REVCDOS_STATUS__.fetchedAssetsCount += 1;
             }
             onsuccess(fetch, xhr, e)
         } else {
+            var errMsg = "HTTP " + xhr.status + " on " + url_;
             if (typeof window !== "undefined" && window.__REVCDOS_STATUS__) {
                 window.__REVCDOS_STATUS__.failedFetchesCount += 1;
-                window.__REVCDOS_STATUS__.lastError = "HTTP " + xhr.status + " on " + url_;
+                window.__REVCDOS_STATUS__.lastError = errMsg;
             }
-            onerror(fetch, e)
+            dispatchFailure(xhr.status, errMsg, e)
         }
     };
     xhr.onerror = e => {
@@ -131,21 +234,23 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
             return
         }
         saveResponseAndStatus();
+        var errMsg = "Network error on " + url_;
         if (typeof window !== "undefined" && window.__REVCDOS_STATUS__) {
             window.__REVCDOS_STATUS__.failedFetchesCount += 1;
-            window.__REVCDOS_STATUS__.lastError = "Network error on " + url_;
+            window.__REVCDOS_STATUS__.lastError = errMsg;
         }
-        onerror(fetch, e)
+        dispatchFailure(0, errMsg, e)
     };
     xhr.ontimeout = e => {
         if (!Fetch.xhrs.has(id)) {
             return
         }
+        var errMsg = "Timeout on " + url_;
         if (typeof window !== "undefined" && window.__REVCDOS_STATUS__) {
             window.__REVCDOS_STATUS__.failedFetchesCount += 1;
-            window.__REVCDOS_STATUS__.lastError = "Timeout on " + url_;
+            window.__REVCDOS_STATUS__.lastError = errMsg;
         }
-        onerror(fetch, e)
+        dispatchFailure(0, errMsg, e)
     };
     xhr.onprogress = e => {
         if (!Fetch.xhrs.has(id)) {

@@ -430,4 +430,137 @@ describe('Spec 043 Live Playwright Browser End-to-End Verification (/revcdos/)',
 
     await context.close();
   });
+
+  it('5. GitHub Pages simulation: when local vcsky/ & .data return 404, eagerly resolves ../tunnel.json and streams vcsky/fetched/* cross-origin with zero 404 storm', async () => {
+    // Spawn a second local server acting as the remote Server Mac tunnel origin (different port => cross-origin)
+    const tunnelPort = await getFreePort();
+    const tunnelBaseUrl = `http://127.0.0.1:${tunnelPort}`;
+    const tunnelProc = spawn(
+      'python3',
+      [
+        path.join(REPO_ROOT, 'scripts', 'serve_skatealley.py'),
+        '--host',
+        '127.0.0.1',
+        '--port',
+        String(tunnelPort),
+        '--dir',
+        REPO_ROOT,
+      ],
+      {
+        cwd: REPO_ROOT,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    try {
+      const tunnelHealth = await waitForHealth(tunnelBaseUrl, 15000);
+      assert.equal(tunnelHealth.ok, true);
+
+      const page = await context.newPage();
+      let primaryVcsky404s = 0;
+      let tunnelVcsky200s = 0;
+      const requestedParts = [];
+
+      // Simulate GitHub Pages: primary origin lacks vc-sky-en-v6.data and revcdos/vcsky/**,
+      // while ../tunnel.json points to the separate Server Mac tunnel origin.
+      await page.route(`${baseUrl}/revcdos/vcbr/vc-sky-en-v6.data`, async (route) => {
+        await route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' });
+      });
+      await page.route(`${baseUrl}/revcdos/vcsky/**`, async (route) => {
+        primaryVcsky404s += 1;
+        await route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found (GitHub Pages)' });
+      });
+      await page.route(`${baseUrl}/tunnel.json*`, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ service: 'skatealley-app-local', url: tunnelBaseUrl }),
+        });
+      });
+
+      page.on('response', (res) => {
+        if (res.url().startsWith(`${baseUrl}/revcdos/parts/vc-sky-en-v6.data.part`) && res.status() === 200) {
+          requestedParts.push(res.url().split('/').pop());
+        }
+        if (res.url().startsWith(`${tunnelBaseUrl}/revcdos/vcsky/fetched/`) && res.status() === 200) {
+          tunnelVcsky200s += 1;
+        }
+      });
+
+      await page.goto(`${baseUrl}/revcdos/?autostart=1&skip_intro=1`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(
+        () => window.__REVCDOS_STATUS__ && window.__REVCDOS_STATUS__.mainCalled === true,
+        null,
+        { timeout: 25000 }
+      );
+      await page.waitForTimeout(2000);
+
+      const status = await page.evaluate(() => ({
+        revcdos: window.__REVCDOS_STATUS__,
+        replaced: window.replaceFetch('https://cdn.dos.zone/vcsky/fetched/audio/sfx.raw/356.mp3'),
+      }));
+
+      assert.equal(status.revcdos.vcskySource, 'tunnel');
+      assert.equal(status.revcdos.resolvedTunnelOrigin, tunnelBaseUrl);
+      assert.equal(
+        status.replaced,
+        `${tunnelBaseUrl}/revcdos/vcsky/fetched/audio/sfx.raw/356.mp3`
+      );
+      assert.deepEqual(requestedParts, [
+        'vc-sky-en-v6.data.part00',
+        'vc-sky-en-v6.data.part01',
+        'vc-sky-en-v6.data.part02',
+        'vc-sky-en-v6.data.part03',
+      ]);
+      assert.equal(primaryVcsky404s, 1, `Expected only the single initial HEAD probe 404 on primary origin, got ${primaryVcsky404s}`);
+      assert.ok(tunnelVcsky200s >= 3, `Expected streamed vcsky assets from tunnel (>=3), got ${tunnelVcsky200s}`);
+      assert.ok(status.revcdos.fetchedAssetsCount >= 3);
+      assert.equal(status.revcdos.failedFetchesCount, 0);
+      assert.equal(status.revcdos.circuitBreakerTripped, false);
+    } finally {
+      await context.close();
+      tunnelProc.kill('SIGTERM');
+    }
+  });
+
+  it('6. Fail-fast protection: when both static origin vcsky/ and tunnel are offline, surfaces visible error without launching a 404 retry storm', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    try {
+      const page = await context.newPage();
+      let totalVcskyRequests = 0;
+
+      await page.route(`${baseUrl}/revcdos/vcsky/**`, async (route) => {
+        totalVcskyRequests += 1;
+        await route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' });
+      });
+      await page.route(`${baseUrl}/tunnel.json*`, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ service: 'skatealley-app-local', url: 'http://127.0.0.1:1' }),
+        });
+      });
+
+      await page.goto(`${baseUrl}/revcdos/?autostart=1&skip_intro=1`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#revcdos-fatal-error-card', { timeout: 10000 });
+      await page.waitForTimeout(1500);
+
+      const state = await page.evaluate(() => ({
+        revcdos: window.__REVCDOS_STATUS__,
+        errorCardText: document.getElementById('revcdos-fatal-error-card')?.textContent || '',
+      }));
+
+      assert.equal(state.revcdos.vcskySource, 'unavailable');
+      assert.equal(state.revcdos.mainCalled, false);
+      assert.equal(state.revcdos.failedFetchesCount, 0);
+      assert.ok(totalVcskyRequests <= 2, `Expected bounded vcsky probe requests (<=2), got ${totalVcskyRequests}`);
+      assert.ok(
+        state.errorCardText.includes('GTA: Vice City Asset Server Unavailable'),
+        `Expected visible fatal error card, got: ${state.errorCardText}`
+      );
+    } finally {
+      await context.close();
+    }
+  });
 });

@@ -5,6 +5,10 @@ window.__REVCDOS_STATUS__ = {
     mainCalled: false,
     fetchedAssetsCount: 0,
     failedFetchesCount: 0,
+    suppressedRetriesCount: 0,
+    circuitBreakerTripped: false,
+    vcskySource: "pending",
+    resolvedTunnelOrigin: "",
     lastFetchedUrl: null,
     lastError: null,
     cacheHit: false,
@@ -92,29 +96,146 @@ const EXPECTED_EN_WASM_SIZE = 7625877;
 const CACHE_NAME = "revcdos-pack-v1";
 const dataSize = EXPECTED_EN_DATA_SIZE;
 
+const VCSKY_PROBE_REL_PATH = "vcsky/fetched/audio/sfx.raw/356.mp3";
+
 let resolvedTunnelOrigin = "";
+let explicitTunnelOrigin = "";
+let vcskyLocalAvailable = null;
+let vcskyOriginPromise = null;
+
 (function initTunnelParam() {
     const srv = params.get("server") || params.get("backend_url");
     if (srv && /^https?:\/\//i.test(srv.trim())) {
-        resolvedTunnelOrigin = srv.trim().replace(/\/+$/, "");
+        explicitTunnelOrigin = srv.trim().replace(/\/+$/, "");
+        resolvedTunnelOrigin = explicitTunnelOrigin;
+        window.__REVCDOS_STATUS__.resolvedTunnelOrigin = resolvedTunnelOrigin;
+        window.__REVCDOS_STATUS__.vcskySource = "explicit";
     }
 })();
 
-async function resolveTunnelOriginFromConfig() {
-    if (resolvedTunnelOrigin) return resolvedTunnelOrigin;
+async function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
+    if (typeof AbortController === "undefined") {
+        return fetch(url, options);
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-        const resp = await fetch("../tunnel.json", { cache: "no-store" });
+        return await fetch(url, { ...options, signal: ctrl.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function probeVcskyAvailable(basePrefix = "", timeoutMs = 4500) {
+    try {
+        const resp = await fetchWithTimeout(
+            `${basePrefix}${VCSKY_PROBE_REL_PATH}`,
+            { method: "HEAD", cache: "no-store" },
+            timeoutMs
+        );
+        return Boolean(resp && resp.ok);
+    } catch (_) {
+        return false;
+    }
+}
+
+async function readTunnelOriginFromConfig() {
+    try {
+        const resp = await fetchWithTimeout(
+            `../tunnel.json?t=${Date.now()}`,
+            { cache: "no-store" },
+            4000
+        );
         if (resp.ok) {
             const cfg = await resp.json();
             const candidate = cfg.url || cfg.public_https_url || cfg.backend_url || "";
             if (typeof candidate === "string" && /^https?:\/\//i.test(candidate.trim())) {
-                resolvedTunnelOrigin = candidate.trim().replace(/\/+$/, "");
-                return resolvedTunnelOrigin;
+                return candidate.trim().replace(/\/+$/, "");
             }
         }
     } catch (_) {}
     return "";
 }
+
+async function resolveTunnelOriginFromConfig({ forceRefresh = false } = {}) {
+    if (resolvedTunnelOrigin && !forceRefresh) return resolvedTunnelOrigin;
+    const candidate = await readTunnelOriginFromConfig();
+    if (candidate) {
+        resolvedTunnelOrigin = candidate;
+        window.__REVCDOS_STATUS__.resolvedTunnelOrigin = resolvedTunnelOrigin;
+        return resolvedTunnelOrigin;
+    }
+    return resolvedTunnelOrigin || "";
+}
+
+async function ensureVcskyAssetOrigin({ forceRefresh = false } = {}) {
+    if (explicitTunnelOrigin && !forceRefresh) {
+        resolvedTunnelOrigin = explicitTunnelOrigin;
+        window.__REVCDOS_STATUS__.resolvedTunnelOrigin = resolvedTunnelOrigin;
+        window.__REVCDOS_STATUS__.vcskySource = "explicit";
+        return { ok: true, source: "explicit", origin: resolvedTunnelOrigin };
+    }
+    if (vcskyOriginPromise && !forceRefresh) {
+        return vcskyOriginPromise;
+    }
+
+    vcskyOriginPromise = (async () => {
+        if (!forceRefresh && (await probeVcskyAvailable("", 3500))) {
+            vcskyLocalAvailable = true;
+            resolvedTunnelOrigin = "";
+            window.__REVCDOS_STATUS__.resolvedTunnelOrigin = "";
+            window.__REVCDOS_STATUS__.vcskySource = "local";
+            return { ok: true, source: "local", origin: "" };
+        }
+
+        vcskyLocalAvailable = false;
+        const tunnelCandidate = await readTunnelOriginFromConfig();
+        if (!tunnelCandidate) {
+            const reason =
+                "GTA: Vice City streamed assets (revcdos/vcsky/) are not hosted on this static origin and no Server Mac tunnel URL was found in ../tunnel.json.";
+            window.__REVCDOS_STATUS__.vcskySource = "unavailable";
+            window.__REVCDOS_STATUS__.lastError = reason;
+            return { ok: false, source: "unavailable", origin: "", reason };
+        }
+
+        const tunnelHealthy = await probeVcskyAvailable(`${tunnelCandidate}/revcdos/`, 5000);
+        if (!tunnelHealthy) {
+            const reason =
+                `GTA: Vice City asset server (${tunnelCandidate}) is currently offline or unreachable. Verify the Server Mac SkateAlley tunnel is online and retry.`;
+            window.__REVCDOS_STATUS__.vcskySource = "unavailable";
+            window.__REVCDOS_STATUS__.lastError = reason;
+            return { ok: false, source: "unavailable", origin: tunnelCandidate, reason };
+        }
+
+        resolvedTunnelOrigin = tunnelCandidate;
+        window.__REVCDOS_STATUS__.resolvedTunnelOrigin = resolvedTunnelOrigin;
+        window.__REVCDOS_STATUS__.vcskySource = "tunnel";
+        return { ok: true, source: "tunnel", origin: resolvedTunnelOrigin };
+    })();
+
+    return vcskyOriginPromise;
+}
+
+window.__revcdosRefreshTunnelOrigin = async function refreshTunnelOrigin() {
+    if (explicitTunnelOrigin || vcskyLocalAvailable === true) {
+        return { refreshed: false, origin: resolvedTunnelOrigin };
+    }
+    const prev = resolvedTunnelOrigin;
+    const candidate = await readTunnelOriginFromConfig();
+    if (!candidate || candidate === prev) {
+        return { refreshed: false, origin: prev };
+    }
+    const healthy = await probeVcskyAvailable(`${candidate}/revcdos/`, 5000);
+    if (!healthy) {
+        return { refreshed: false, origin: prev };
+    }
+    resolvedTunnelOrigin = candidate;
+    window.__REVCDOS_STATUS__.resolvedTunnelOrigin = resolvedTunnelOrigin;
+    window.__REVCDOS_STATUS__.vcskySource = "tunnel";
+    return { refreshed: true, origin: resolvedTunnelOrigin };
+};
+
+ensureVcskyAssetOrigin().catch(() => null);
 
 function replaceFetch(str) {
     const raw = String(str || "");
@@ -462,9 +583,11 @@ async function loadData() {
     }
 
     let u8Buffer = null;
+    const isCloudflareQuickTunnel =
+        typeof location !== "undefined" && /\.trycloudflare\.com$/i.test(location.hostname || "");
 
-    // 1. Try direct fetch of vcbr/vc-sky-en-v6.data unless ?useparts=1
-    if (!forceParts) {
+    // 1. Try direct fetch of vcbr/vc-sky-en-v6.data unless ?useparts=1, static host without local vcsky/, or quick tunnel
+    if (!forceParts && vcskyLocalAvailable !== false && !isCloudflareQuickTunnel) {
         try {
             const response = await fetch(data_content);
             const candidate = await readResponseWithProgress(response, dataSize, 0);
@@ -528,6 +651,79 @@ async function loadData() {
     return u8Buffer;
 }
 
+function showFatalRevcdosError(message) {
+    const text = String(message || "Unknown GTA: Vice City asset error");
+    window.__REVCDOS_STATUS__.lastError = text;
+    setStatus(`Error: ${text}`);
+    if (statusElement) {
+        statusElement.style.display = "block";
+        statusElement.style.color = "#ff7b72";
+    }
+    if (spinnerElement) spinnerElement.hidden = true;
+    if (window.__revcdosSprayLoader) {
+        try {
+            window.__revcdosSprayLoader.destroy();
+        } catch (_) {}
+    }
+
+    let card = document.getElementById("revcdos-fatal-error-card");
+    if (!card) {
+        card = document.createElement("div");
+        card.id = "revcdos-fatal-error-card";
+        card.setAttribute("role", "alert");
+        card.style.cssText = [
+            "position: fixed",
+            "left: 50%",
+            "top: 50%",
+            "transform: translate(-50%, -50%)",
+            "z-index: 10002",
+            "max-width: min(520px, calc(100vw - 32px))",
+            "padding: 20px 24px",
+            "border-radius: 12px",
+            "background: rgba(16, 10, 42, 0.94)",
+            "border: 1.5px solid #ff4193",
+            "box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75), 0 0 24px rgba(255, 65, 147, 0.35)",
+            "color: #ffe6fa",
+            "font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
+            "text-align: left",
+            "line-height: 1.45",
+        ].join(";");
+        document.body.appendChild(card);
+    }
+    card.textContent = "";
+
+    const title = document.createElement("div");
+    title.textContent = "GTA: Vice City Asset Server Unavailable";
+    title.style.cssText = "font-size: 16px; font-weight: 800; color: #ff77e8; margin-bottom: 8px;";
+
+    const body = document.createElement("div");
+    body.textContent = text;
+    body.style.cssText = "font-size: 13px; color: #f8fafc; margin-bottom: 14px; word-break: break-word;";
+
+    const actions = document.createElement("div");
+    actions.style.cssText = "display: flex; gap: 10px; flex-wrap: wrap;";
+
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.textContent = "Retry";
+    retryBtn.style.cssText =
+        "padding: 7px 14px; border-radius: 8px; border: 1.5px solid #00e5ff; background: rgba(0, 229, 255, 0.16); color: #e0faff; font-weight: 700; cursor: pointer;";
+    retryBtn.addEventListener("click", () => window.location.reload());
+
+    const backLink = document.createElement("a");
+    backLink.href = "../";
+    backLink.textContent = "← Return to 3D Portfolio";
+    backLink.style.cssText =
+        "padding: 7px 14px; border-radius: 8px; border: 1.5px solid #ff4193; background: rgba(255, 65, 147, 0.18); color: #ffffff; font-weight: 700; text-decoration: none;";
+
+    actions.appendChild(retryBtn);
+    actions.appendChild(backLink);
+    card.appendChild(title);
+    card.appendChild(body);
+    card.appendChild(actions);
+}
+window.__revcdosShowRuntimeError = showFatalRevcdosError;
+
 let startInProgress = false;
 async function startGame(e) {
     if (e && typeof e.stopPropagation === "function") {
@@ -551,6 +747,13 @@ async function startGame(e) {
 
     try {
         await sprayLoaderReadyPromise;
+        const vcskyCheck = await ensureVcskyAssetOrigin();
+        if (!vcskyCheck || !vcskyCheck.ok) {
+            throw new Error(
+                (vcskyCheck && vcskyCheck.reason) ||
+                "GTA: Vice City streamed assets (revcdos/vcsky/) are unavailable."
+            );
+        }
         const dataBuffer = await loadData();
         if (spinnerElement) spinnerElement.hidden = true;
         if (window.__revcdosSprayLoader) {
@@ -559,13 +762,7 @@ async function startGame(e) {
         loadGame(dataBuffer);
     } catch (err) {
         startInProgress = false;
-        window.__REVCDOS_STATUS__.lastError = String(err?.message || err);
-        setStatus(`Error: ${err?.message || err}`);
-        if (statusElement) {
-            statusElement.style.display = 'block';
-            statusElement.style.color = '#ff7b72';
-        }
-        if (spinnerElement) spinnerElement.hidden = true;
+        showFatalRevcdosError(err?.message || err);
     }
 }
 
