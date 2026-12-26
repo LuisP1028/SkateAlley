@@ -22,6 +22,7 @@ import {
   PRIMARY_CYBER_MENU_ITEMS,
   STICKER_RADIAL_MENU_ITEMS,
   DEFAULT_CYBER_MENU_ITEMS,
+  openRadialExternalUrl,
   computeRadialDimensions,
   computeSectorAngles,
   polarToCartesian,
@@ -182,22 +183,48 @@ function runHeadlessUnitSuite() {
     assert.equal(outHit.zone, 'outside');
   }
 
-  // Verify Spec 052 & Spec 053 timing constants and primary 4-slice catalog
+  // Verify Spec 052 & Spec 053 timing constants and primary 3-slice catalog (email removed)
   assert.equal(SLICE_FAN_DURATION_MS, 420);
   assert.equal(SLICE_FAN_STAGGER_MS, 48);
   assert.equal(SUBMENU_FAN_IN_DURATION_MS, 200);
   assert.equal(HOLO_POPUP_OPEN_DURATION_MS, 660);
   assert.equal(HOLO_POPUP_CLOSE_DURATION_MS, 240);
 
-  assert.equal(PRIMARY_CYBER_MENU_ITEMS.length, 4);
+  assert.equal(PRIMARY_CYBER_MENU_ITEMS.length, 3);
   assert.deepEqual(
     PRIMARY_CYBER_MENU_ITEMS.map((item) => item.key),
-    ['mail', 'github', 'x', 'spraypaint']
+    ['github', 'x', 'spraypaint']
   );
+  assert.equal(PRIMARY_CYBER_MENU_ITEMS[0].href, 'https://github.com/LuisP1028');
+  assert.equal(PRIMARY_CYBER_MENU_ITEMS[1].href, 'https://x.com/ChoppedXBT');
   assert.equal(DEFAULT_CYBER_MENU_ITEMS, PRIMARY_CYBER_MENU_ITEMS);
-  assert.equal(PRIMARY_CYBER_MENU_ITEMS[3].submenuItems, STICKER_RADIAL_MENU_ITEMS);
+  assert.equal(PRIMARY_CYBER_MENU_ITEMS[2].submenuItems, STICKER_RADIAL_MENU_ITEMS);
 
-  // Verify all 4 pre-baked transparent amber-orange primary emblem PNGs exist on disk (< 60 KB)
+  // Verify openRadialExternalUrl normal popup & popup-blocked fallback contracts
+  {
+    const openedCalls = [];
+    const fakePopup = { opener: { sentinel: true } };
+    const okPopup = openRadialExternalUrl('https://github.com/LuisP1028', {
+      open: (url, target) => {
+        openedCalls.push({ url, target });
+        return fakePopup;
+      },
+      location: { assign: () => { throw new Error('Should not fallback when popup opens'); } },
+    });
+    assert.equal(okPopup, true);
+    assert.deepEqual(openedCalls, [{ url: 'https://github.com/LuisP1028', target: '_blank' }]);
+    assert.equal(fakePopup.opener, null);
+
+    const assignedUrls = [];
+    const okFallback = openRadialExternalUrl('https://x.com/ChoppedXBT', {
+      open: () => null,
+      location: { assign: (url) => assignedUrls.push(url) },
+    });
+    assert.equal(okFallback, true);
+    assert.deepEqual(assignedUrls, ['https://x.com/ChoppedXBT']);
+  }
+
+  // Verify all 3 pre-baked transparent amber-orange primary emblem PNGs exist on disk (< 60 KB)
   for (const item of PRIMARY_CYBER_MENU_ITEMS) {
     const absPath = path.join(REPO_ROOT, item.emblemSrc);
     assert.ok(fs.existsSync(absPath), `Missing pre-baked primary emblem PNG: ${absPath}`);
@@ -205,19 +232,21 @@ function runHeadlessUnitSuite() {
     assert.ok(stat.size > 1024 && stat.size <= 61440, `Unexpected size for ${item.emblemSrc}: ${stat.size}B`);
   }
 
-  // Verify headless markup generation for 4-slice Main Menu & 6-slice Sticker Submenu (Spec 051, 052, 053)
+  // Verify headless markup generation for 3-slice Main Menu & 6-slice Sticker Submenu
   const mainEnteringMarkup = renderRadialMenuSVGMarkup({ activeIndex: null, entering: true });
   assert.ok(mainEnteringMarkup.includes('cyber-concentric-deploy'));
   assert.ok(mainEnteringMarkup.includes('cyber-holo-wheel-assembly'));
-  assert.ok(mainEnteringMarkup.includes('stickers_build/main_menu/mail_thumb_amber.png'));
+  assert.ok(!mainEnteringMarkup.includes('stickers_build/main_menu/mail_thumb_amber.png'));
+  assert.ok(!mainEnteringMarkup.includes('data-slice-key="mail"'));
   assert.ok(mainEnteringMarkup.includes('stickers_build/main_menu/github_thumb_amber.png'));
   assert.ok(mainEnteringMarkup.includes('stickers_build/main_menu/x_thumb_amber.png'));
   assert.ok(mainEnteringMarkup.includes('stickers_build/main_menu/spraypaint_thumb_amber.png'));
+  assert.ok(mainEnteringMarkup.includes('data-slice-href="https://github.com/LuisP1028"'));
+  assert.ok(mainEnteringMarkup.includes('data-slice-href="https://x.com/ChoppedXBT"'));
   assert.ok(!mainEnteringMarkup.includes('skateboard'));
-  assert.ok(mainEnteringMarkup.includes('--slice-fan-start-deg: -90.00deg'));
-  assert.ok(mainEnteringMarkup.includes('--slice-fan-start-deg: -180.00deg'));
-  assert.ok(mainEnteringMarkup.includes('--slice-fan-start-deg: -270.00deg'));
-  assert.ok(mainEnteringMarkup.includes('--slice-counter-fan-start-deg: 270.00deg'));
+  assert.ok(mainEnteringMarkup.includes('--slice-fan-start-deg: -120.00deg'));
+  assert.ok(mainEnteringMarkup.includes('--slice-fan-start-deg: -240.00deg'));
+  assert.ok(mainEnteringMarkup.includes('--slice-counter-fan-start-deg: 240.00deg'));
 
   const enteringMarkup = renderRadialMenuSVGMarkup(
     { activeIndex: null, entering: true, submenuEntering: true, isSubmenu: true },
@@ -307,7 +336,7 @@ async function runLiveBrowserSuite() {
       }
     });
 
-    // 1. Verify 4-Slice Primary Menu (MAIL, GITHUB, X, SPRAYPAINT), Transparent Emblem Alpha,
+    // 1. Verify 3-Slice Primary Menu (GITHUB, X, SPRAYPAINT), Transparent Emblem Alpha,
     //    Clockwise Slice Fan-Out, Smoked-Glass Optics & 100% Persistent SVG DOM on Hover (Spec 051, 052, 053)
     const openTelemetry = await page.evaluate(async () => {
       const rm = window.sandbox.radialMenu;
@@ -336,6 +365,7 @@ async function runLiveBrowserSuite() {
         : '';
 
       const sliceKeys = sliceNodesBefore.map((node) => node.getAttribute('data-slice-key'));
+      const sliceHrefs = sliceNodesBefore.map((node) => node.getAttribute('data-slice-href'));
       const sliceFanProps = sliceNodesBefore.map((node) => ({
         fanStartDeg: node.style.getPropertyValue('--slice-fan-start-deg'),
         counterFanStartDeg: node.style.getPropertyValue('--slice-counter-fan-start-deg'),
@@ -344,7 +374,7 @@ async function runLiveBrowserSuite() {
         hoverTy: node.style.getPropertyValue('--slice-hover-ty'),
       }));
 
-      // Verify all 4 primary emblem PNGs decode in browser with alpha === 0 on all 4 corners
+      // Verify all 3 primary emblem PNGs decode in browser with alpha === 0 on all 4 corners
       const emblemAlphaChecks = [];
       for (const item of rm.getMenuItems()) {
         const img = new Image();
@@ -398,7 +428,7 @@ async function runLiveBrowserSuite() {
 
       const svgIdentityPreserved = svgAfterHover === svgEl;
       const allSliceNodesPreserved =
-        sliceNodesBefore.length === 4 &&
+        sliceNodesBefore.length === 3 &&
         sliceNodesBefore.every((node, idx) => node === sliceNodesAfter[idx]);
       const stageNodePreserved = overlayEl.querySelector('.cyber-radial-holo-stage') === stageEl;
 
@@ -413,6 +443,7 @@ async function runLiveBrowserSuite() {
         hasStageNodes: Boolean(stageEl && auraEl && smokedGlassEl && ringsEl && scanbeamEl && svgEl),
         backdropFilterCss,
         sliceKeys,
+        sliceHrefs,
         sliceFanProps,
         emblemAlphaChecks,
         settledPhase: settledState.animationPhase,
@@ -439,15 +470,20 @@ async function runLiveBrowserSuite() {
       openTelemetry.backdropFilterCss.includes('blur'),
       `Expected smoked-glass backdrop-filter blur, got: ${openTelemetry.backdropFilterCss}`
     );
-    assert.deepEqual(openTelemetry.sliceKeys, ['mail', 'github', 'x', 'spraypaint']);
-    assert.equal(openTelemetry.sliceFanProps.length, 4);
+    assert.deepEqual(openTelemetry.sliceKeys, ['github', 'x', 'spraypaint']);
+    assert.deepEqual(openTelemetry.sliceHrefs, [
+      'https://github.com/LuisP1028',
+      'https://x.com/ChoppedXBT',
+      null,
+    ]);
+    assert.equal(openTelemetry.sliceFanProps.length, 3);
     assert.equal(openTelemetry.sliceFanProps[0].staggerMs, '0ms');
-    assert.equal(openTelemetry.sliceFanProps[1].fanStartDeg, '-90.00deg');
-    assert.equal(openTelemetry.sliceFanProps[1].counterFanStartDeg, '90.00deg');
+    assert.equal(openTelemetry.sliceFanProps[1].fanStartDeg, '-120.00deg');
+    assert.equal(openTelemetry.sliceFanProps[1].counterFanStartDeg, '120.00deg');
     assert.equal(openTelemetry.sliceFanProps[1].staggerMs, '48ms');
-    assert.equal(openTelemetry.sliceFanProps[3].fanStartDeg, '-270.00deg');
-    assert.equal(openTelemetry.sliceFanProps[3].counterFanStartDeg, '270.00deg');
-    assert.equal(openTelemetry.sliceFanProps[3].staggerMs, '144ms');
+    assert.equal(openTelemetry.sliceFanProps[2].fanStartDeg, '-240.00deg');
+    assert.equal(openTelemetry.sliceFanProps[2].counterFanStartDeg, '240.00deg');
+    assert.equal(openTelemetry.sliceFanProps[2].staggerMs, '96ms');
     for (const check of openTelemetry.emblemAlphaChecks) {
       assert.equal(check.width, 192);
       assert.equal(check.height, 192);
@@ -465,9 +501,8 @@ async function runLiveBrowserSuite() {
       'idle',
       'idle',
       'hover',
-      'idle',
     ]);
-    assert.equal(openTelemetry.syncRingRotAt2, 'rotate(90.00)');
+    assert.equal(openTelemetry.syncRingRotAt2, 'rotate(150.00)');
     assert.equal(
       openTelemetry.svgIdentityPreserved,
       true,
@@ -476,7 +511,7 @@ async function runLiveBrowserSuite() {
     assert.equal(
       openTelemetry.allSliceNodesPreserved,
       true,
-      'All 4 <g class="cyber-radial-slice"> DOM nodes must be 100% preserved across hover updates'
+      'All 3 <g class="cyber-radial-slice"> DOM nodes must be 100% preserved across hover updates'
     );
     assert.equal(
       openTelemetry.stageNodePreserved,
@@ -484,8 +519,85 @@ async function runLiveBrowserSuite() {
       'Persistent holographic stage wrapper must not be destroyed on hover re-render'
     );
     console.log(
-      '  ✓ 4-Slice Primary Menu (MAIL, GITHUB, X, SPRAYPAINT), transparent RGBA emblems & persistent DOM verified.'
+      '  ✓ 3-Slice Primary Menu (GITHUB, X, SPRAYPAINT — email removed), transparent RGBA emblems & persistent DOM verified.'
     );
+
+    // 1a. Verify Live Mouse Clicks on GITHUB (12:00) & X (4:00) Open Exact Redirect URLs Once Each
+    await context.route('https://github.com/LuisP1028*', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>GitHub Stub</body></html>' })
+    );
+    await context.route('https://x.com/ChoppedXBT*', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>X Stub</body></html>' })
+    );
+
+    const externalRedirectChecks = [
+      { key: 'github', label: 'GITHUB', angleDeg: -90, expectedUrl: 'https://github.com/LuisP1028' },
+      { key: 'x', label: 'X', angleDeg: 30, expectedUrl: 'https://x.com/ChoppedXBT' },
+    ];
+    for (const check of externalRedirectChecks) {
+      await page.evaluate(async () => {
+        const rm = window.sandbox.radialMenu;
+        if (rm.isOpen()) {
+          rm.close();
+          await new Promise((r) => setTimeout(r, 260));
+        }
+        rm.open();
+        await new Promise((r) => setTimeout(r, 700));
+      });
+
+      const clickPt = await page.evaluate((angleDeg) => {
+        const bounds = window.sandbox.radialMenu.getRenderedBounds();
+        const payloadRadiusCss = (231 / 680) * bounds.width;
+        const rad = (angleDeg * Math.PI) / 180;
+        return {
+          x: bounds.cx + Math.cos(rad) * payloadRadiusCss,
+          y: bounds.cy + Math.sin(rad) * payloadRadiusCss,
+        };
+      }, check.angleDeg);
+
+      const popupPages = [];
+      const onPopup = (p) => popupPages.push(p);
+      page.on('popup', onPopup);
+      const popupPromise = page.waitForEvent('popup', { timeout: 5000 });
+      await page.mouse.click(clickPt.x, clickPt.y);
+      const popupPage = await popupPromise;
+      await popupPage.waitForLoadState('domcontentloaded');
+      const navigatedUrl = popupPage.url();
+
+      // Wait past SELECTION_CONFIRM_DURATION_MS (260ms) to ensure no duplicate popup opens
+      await page.waitForTimeout(350);
+      page.off('popup', onPopup);
+      await popupPage.close();
+
+      assert.equal(
+        navigatedUrl.replace(/\/$/, ''),
+        check.expectedUrl,
+        `Expected ${check.key} click to redirect to ${check.expectedUrl}, got ${navigatedUrl}`
+      );
+      assert.equal(
+        popupPages.length,
+        1,
+        `Expected exactly 1 popup for ${check.key} click, got ${popupPages.length}`
+      );
+      const postClickState = await page.evaluate(() => ({
+        open: window.sandbox.radialMenu.isOpen(),
+        lastSelectedKey: window.sandbox.radialMenu.getState().lastSelectedItem?.key,
+        telRadialText: document.getElementById('tel-radial')?.textContent,
+      }));
+      assert.equal(postClickState.open, false);
+      assert.equal(postClickState.lastSelectedKey, check.key);
+      assert.equal(postClickState.telRadialText, check.label);
+    }
+    console.log(
+      '  ✓ Live mouse clicks on GITHUB -> https://github.com/LuisP1028 and X -> https://x.com/ChoppedXBT verified (single tab, zero duplicates).'
+    );
+
+    // Re-open menu for 1b submenu choreography test
+    await page.evaluate(async () => {
+      const rm = window.sandbox.radialMenu;
+      rm.open();
+      await new Promise((r) => setTimeout(r, 700));
+    });
 
     // 1b. Verify Two-Stage Submenu Fan-In -> Fan-Out Choreography (SPRAYPAINT -> 6-Slice Sticker Radial -> Hub Back)
     const submenuTelemetry = await page.evaluate(async () => {
@@ -494,8 +606,8 @@ async function runLiveBrowserSuite() {
       const stageElBefore = overlayEl.querySelector('.cyber-radial-holo-stage');
       const smokedGlassBefore = overlayEl.querySelector('.cyber-radial-smoked-glass');
 
-      // Select Slice 3 (SPRAYPAINT) on the 4-slice Main Menu
-      rm.selectIndex(3);
+      // Select Slice 2 (SPRAYPAINT) on the 3-slice Main Menu
+      rm.selectIndex(2);
       const foldingState = rm.getState();
       const svgDuringFold = overlayEl.querySelector('.cyber-radial-svg');
       const hasSubmenuFoldClass =
@@ -611,7 +723,7 @@ async function runLiveBrowserSuite() {
     assert.equal(submenuTelemetry.backOpeningMenuId, 'main');
     assert.equal(submenuTelemetry.backOpeningDepth, 0);
     assert.equal(submenuTelemetry.backSettledPhase, 'open');
-    assert.equal(submenuTelemetry.backSettledItemCount, 4);
+    assert.equal(submenuTelemetry.backSettledItemCount, 3);
     assert.equal(submenuTelemetry.submenuTransitionCount, 2);
     assert.equal(submenuTelemetry.stagePreservedAcrossSubmenu, true);
     console.log(
@@ -661,7 +773,7 @@ async function runLiveBrowserSuite() {
       );
     }
 
-    // 3. Verify Live Pointer Hit-Testing Across All 4 Main Slices & All 6 Submenu Slices, Deadzone & Outside Ring on Mobile (390x844) & Laptop (1366x768)
+    // 3. Verify Live Pointer Hit-Testing Across All 3 Main Slices & All 6 Submenu Slices, Deadzone & Outside Ring on Mobile (390x844) & Laptop (1366x768)
     for (const vp of [
       { width: 390, height: 844, label: 'Mobile 390x844' },
       { width: 1366, height: 768, label: 'Laptop 1366x768' },
@@ -682,10 +794,10 @@ async function runLiveBrowserSuite() {
         let innerWedgeRadiusCss = (126 / 680) * bounds.width;
         let sampleSectorRadiusCss = innerWedgeRadiusCss + 16; // Just inside inner wedge boundary!
 
-        // Test all 4 Main Menu slices (0, 1, 2, 3)
+        // Test all 3 Main Menu slices (0: -90°, 1: 30°, 2: 150°)
         const mainHoveredIndices = [];
-        for (let i = 0; i < 4; i++) {
-          const angleDeg = -90 + i * 90;
+        for (let i = 0; i < 3; i++) {
+          const angleDeg = -90 + i * 120;
           const rad = (angleDeg * Math.PI) / 180;
           const clientX = bounds.cx + Math.cos(rad) * sampleSectorRadiusCss;
           const clientY = bounds.cy + Math.sin(rad) * sampleSectorRadiusCss;
@@ -695,8 +807,8 @@ async function runLiveBrowserSuite() {
           mainHoveredIndices.push(rm.getActiveIndex());
         }
 
-        // Click Slice 3 (SPRAYPAINT at 180 deg) to enter the 6-slice Sticker Submenu
-        rm.selectIndex(3);
+        // Click Slice 2 (SPRAYPAINT at 150 deg) to enter the 6-slice Sticker Submenu
+        rm.selectIndex(2);
         await new Promise((r) => setTimeout(r, 320));
 
         bounds = rm.getRenderedBounds();
@@ -748,8 +860,8 @@ async function runLiveBrowserSuite() {
 
       assert.deepEqual(
         hitResults.mainHoveredIndices,
-        [0, 1, 2, 3],
-        `All 4 Main Menu slices must resolve accurately on ${vp.label}`
+        [0, 1, 2],
+        `All 3 Main Menu slices must resolve accurately on ${vp.label}`
       );
       assert.deepEqual(
         hitResults.hoveredIndices,
@@ -763,7 +875,7 @@ async function runLiveBrowserSuite() {
         `Outside-ring click must dismiss radial menu on ${vp.label}`
       );
       assert.equal(hitResults.phaseAfterOutsideClick, 'closing');
-      console.log(`  ✓ Live scale-invariant pointer hit-testing (4 Main + 6 Sticker slices) & outside dismissal passed on ${vp.label}.`);
+      console.log(`  ✓ Live scale-invariant pointer hit-testing (3 Main + 6 Sticker slices) & outside dismissal passed on ${vp.label}.`);
     }
 
     // 4. Verify Opening Main Menu -> Clicking SPRAYPAINT -> Selecting a Sticker Triggers Selection Surge, Closes Menu & Enters Sticker Placement Mode
@@ -773,7 +885,7 @@ async function runLiveBrowserSuite() {
       rm.open();
       await new Promise((r) => setTimeout(r, 340));
 
-      // Verify fresh open after closing from submenu reset to Root 4-slice Main Menu
+      // Verify fresh open after closing from submenu reset to Root 3-slice Main Menu
       const resetMenuId = rm.getState().activeMenuId;
       const resetDepth = rm.getState().menuDepth;
 
@@ -781,8 +893,8 @@ async function runLiveBrowserSuite() {
       const bounds = rm.getRenderedBounds();
       const payloadRadiusCss = (231 / 680) * bounds.width;
 
-      // Click Slice 3 (SPRAYPAINT at 180 deg / 9 o'clock) to enter Sticker Submenu
-      const sprayRad = (180 * Math.PI) / 180;
+      // Click Slice 2 (SPRAYPAINT at 150 deg / 8 o'clock) to enter Sticker Submenu
+      const sprayRad = (150 * Math.PI) / 180;
       overlay.dispatchEvent(
         new PointerEvent('pointerdown', {
           clientX: bounds.cx + Math.cos(sprayRad) * payloadRadiusCss,

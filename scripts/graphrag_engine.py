@@ -117,7 +117,7 @@ AUTHORITATIVE_INTRO_ANCHOR_CARDS = [
         "header": "07 // MENU",
         "body": (
             "You can use the menu to leave a message in the alleyway for myself and others to see. "
-            "You can also check out my GitHub, send me an email, or follow me on Twitter.\n\n"
+            "You can also check out my GitHub or follow me on X.\n\n"
             "Oh and by the way, this conversation is generative. Do you have any questions for me?"
         ),
         "requires_question_prompt": True,

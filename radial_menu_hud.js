@@ -194,54 +194,42 @@ export const LEGACY_CYBER_MENU_ITEMS = [
 ];
 
 /**
- * Authoritative 4-Slice Primary Radial Menu Catalog (Spec 053 §5.1):
- * 12:00 MAIL, 3:00 GITHUB, 6:00 X, 9:00 SPRAYPAINT (opens 6-Sticker Submenu).
+ * Authoritative 3-Slice Primary Radial Menu Catalog:
+ * 12:00 GITHUB, 4:00 X, 8:00 SPRAYPAINT (opens 6-Sticker Submenu).
  */
 export const PRIMARY_CYBER_MENU_ITEMS = [
   {
     id: 1,
-    key: 'mail',
-    identity: 'Mail',
-    label: 'MAIL',
-    idleFramedLabel: '[ MAIL ]',
-    emblemSrc: 'stickers_build/main_menu/mail_thumb_amber.png',
-    stagedPngSrc: 'stickers_build/main_menu/mail_thumb_amber.png',
-    repoPath: 'anim/Mail_emblem.jpeg',
-    preserveOriginalColors: true,
-    prebakedAmberThumb: true,
-    dimensions: { width: 2048, height: 2048 },
-    telemetryCode: 'NET // SMTP-01',
-  },
-  {
-    id: 2,
     key: 'github',
     identity: 'GitHub',
     label: 'GITHUB',
     idleFramedLabel: '[ GITHUB ]',
+    href: 'https://github.com/LuisP1028',
     emblemSrc: 'stickers_build/main_menu/github_thumb_amber.png',
     stagedPngSrc: 'stickers_build/main_menu/github_thumb_amber.png',
     repoPath: 'anim/github_emblem.jpeg',
     preserveOriginalColors: true,
     prebakedAmberThumb: true,
     dimensions: { width: 2048, height: 2048 },
-    telemetryCode: 'GIT // REPO-02',
+    telemetryCode: 'GIT // REPO-01',
   },
   {
-    id: 3,
+    id: 2,
     key: 'x',
     identity: 'X (Twitter)',
     label: 'X',
     idleFramedLabel: '[ X ]',
+    href: 'https://x.com/ChoppedXBT',
     emblemSrc: 'stickers_build/main_menu/x_thumb_amber.png',
     stagedPngSrc: 'stickers_build/main_menu/x_thumb_amber.png',
     repoPath: 'anim/twitter_emblem.jpeg',
     preserveOriginalColors: true,
     prebakedAmberThumb: true,
     dimensions: { width: 1024, height: 1024 },
-    telemetryCode: 'COM // XNET-03',
+    telemetryCode: 'COM // XNET-02',
   },
   {
-    id: 4,
+    id: 3,
     key: 'spraypaint',
     identity: 'Spraypaint',
     label: 'SPRAYPAINT',
@@ -252,7 +240,7 @@ export const PRIMARY_CYBER_MENU_ITEMS = [
     preserveOriginalColors: true,
     prebakedAmberThumb: true,
     dimensions: { width: 2048, height: 2048 },
-    telemetryCode: 'TAG // CAN-04',
+    telemetryCode: 'TAG // CAN-03',
     submenuId: 'stickers',
     submenuTitle: 'HOLO.SYS // STICKER MATRIX [HUB: BACK]',
     submenuItems: STICKER_RADIAL_MENU_ITEMS,
@@ -555,7 +543,13 @@ export function getTelemetryDensityTier(total) {
 /**
  * Deterministic visual state resolver for sector `index`.
  */
-export function computeSliceVisualState(index, activeIndex, confirmingIndex, total = 4, item = null) {
+export function computeSliceVisualState(
+  index,
+  activeIndex,
+  confirmingIndex,
+  total = DEFAULT_CYBER_MENU_ITEMS.length,
+  item = null
+) {
   const resolvedItem = item ?? DEFAULT_CYBER_MENU_ITEMS[index] ?? { label: `SLICE_${index + 1}` };
   const framedLabel = resolvedItem.idleFramedLabel ?? `[ ${resolvedItem.label} ]`;
 
@@ -632,7 +626,7 @@ export function computeReticleBox(payloadLayout, visualState, item = null) {
   const target = visualState.reticleTarget ?? 'label';
 
   if (target === 'label') {
-    const labelStr = item?.label ?? 'MAIL';
+    const labelStr = item?.label ?? 'GITHUB';
     const labelWidth = Math.max(68, labelStr.length * 9.5 + 24);
     const w = labelWidth + 22;
     const h = 24;
@@ -899,6 +893,11 @@ export function renderRadialMenuSVGMarkup(state = {}, props = {}) {
       const outerCornerPos = brackets.outerRight.pos;
       const chevronPos = brackets.outerLeft.pos;
       const innerLabelPos = polarToCartesian(radii.wedgeInnerRadius + 26, angles.midDeg);
+      const telemetryTextPos = polarToCartesian(
+        radii.wedgeOuterRadius - 22,
+        angles.startDeg + Math.min(12, angles.anglePerSlice * 0.14)
+      );
+      const telemetryTextAnchor = payloadLayout.centroid.x >= telemetryTextPos.x ? 'start' : 'end';
 
       const displayText = visualState.labelDisplayText;
       const stagedOrRepoSrc = item.emblemSrc ?? item.stagedPngSrc;
@@ -923,6 +922,7 @@ export function renderRadialMenuSVGMarkup(state = {}, props = {}) {
         class="cyber-radial-slice"
         data-slice-index="${index}"
         data-slice-key="${item.key}"
+        ${item.href ? `data-slice-href="${item.href}"` : ''}
         data-visual-state="${visualState.visualState}"
         opacity="${visualState.sectorOpacity}"
         style="--slice-index: ${index}; --slice-fan-start-deg: ${fanStartDeg.toFixed(2)}deg; --slice-counter-fan-start-deg: ${counterFanStartDeg.toFixed(2)}deg; --slice-stagger-ms: ${staggerMs}ms; --slice-hover-tx: ${hoverTx.toFixed(2)}px; --slice-hover-ty: ${hoverTy.toFixed(2)}px; --slice-select-tx: ${selectTx.toFixed(2)}px; --slice-select-ty: ${selectTy.toFixed(2)}px;"
@@ -1014,14 +1014,15 @@ export function renderRadialMenuSVGMarkup(state = {}, props = {}) {
             <polygon points="${(outerCornerPos.x - 23).toFixed(2)},${(outerCornerPos.y - 15).toFixed(2)} ${(outerCornerPos.x - 20).toFixed(2)},${(outerCornerPos.y - 20).toFixed(2)} ${(outerCornerPos.x - 15).toFixed(2)},${(outerCornerPos.y - 20).toFixed(2)} ${(outerCornerPos.x - 12).toFixed(2)},${(outerCornerPos.y - 15).toFixed(2)} ${(outerCornerPos.x - 15).toFixed(2)},${(outerCornerPos.y - 10).toFixed(2)} ${(outerCornerPos.x - 20).toFixed(2)},${(outerCornerPos.y - 10).toFixed(2)}" />
           </g>
           <text
-            x="${(chevronPos.x + 12).toFixed(2)}"
-            y="${(chevronPos.y - 6).toFixed(2)}"
+            x="${telemetryTextPos.x.toFixed(2)}"
+            y="${(telemetryTextPos.y - 3).toFixed(2)}"
+            text-anchor="${telemetryTextAnchor}"
             font-family="ui-monospace, monospace"
             font-size="6"
             fill="rgba(245, 158, 11, 0.7)"
           >
-            <tspan x="${(chevronPos.x + 12).toFixed(2)}" dy="0">SYS.0x0${index + 1} // LOCK</tspan>
-            <tspan x="${(chevronPos.x + 12).toFixed(2)}" dy="7.5">ARC ${(angles.anglePerSlice).toFixed(0)}DEG // ACTIVE</tspan>
+            <tspan x="${telemetryTextPos.x.toFixed(2)}" dy="0">SYS.0x0${index + 1} // LOCK</tspan>
+            <tspan x="${telemetryTextPos.x.toFixed(2)}" dy="7.5">ARC ${(angles.anglePerSlice).toFixed(0)}DEG // ACTIVE</tspan>
           </text>
           `
               : ''
@@ -1768,6 +1769,7 @@ export function ensureCyberRadialHoloStyles() {
 
     /* Spec 052 §5.3: Smooth GPU-Composited Radial Hover Pop-Out Physics (Zero Filter Re-Rasterization) */
     .cyber-radial-svg .cyber-radial-slice {
+      cursor: pointer;
       transition: opacity 160ms ease-out;
     }
 
@@ -1933,6 +1935,39 @@ function prewarmRadialThumbnailCache(items) {
 const DEFAULT_ROOT_READOUT_TITLE = 'HOLO.SYS // RADIAL MATRIX [Q]';
 
 /**
+ * Open an external radial menu destination in a new tab with reverse-tabnabbing
+ * protection (`popup.opener = null`), falling back cleanly to same-tab navigation
+ * if a popup blocker suppresses `window.open`.
+ */
+export function openRadialExternalUrl(
+  url,
+  targetWindow = typeof window !== 'undefined' ? window : null
+) {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || !targetWindow) return false;
+
+  if (typeof targetWindow.open === 'function') {
+    const popup = targetWindow.open(trimmed, '_blank');
+    if (popup) {
+      try {
+        popup.opener = null;
+      } catch {
+        // Cross-origin opener assignment may throw in locked-down browsers
+      }
+      return true;
+    }
+  }
+
+  if (targetWindow.location && typeof targetWindow.location.assign === 'function') {
+    targetWindow.location.assign(trimmed);
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Instantiate and attach the Cyber-Tactical 2D HUD Radial Menu controller.
  */
 export function createCyberRadialMenuHUD(options = {}) {
@@ -1976,6 +2011,7 @@ export function createCyberRadialMenuHUD(options = {}) {
   let openPhaseTimer = null;
   let closePhaseTimer = null;
   let submenuTimer = null;
+  let pendingExternalNavigation = null;
   let cachedSvgRect = null;
   let cachedSvgRectTime = 0;
 
@@ -1983,6 +2019,10 @@ export function createCyberRadialMenuHUD(options = {}) {
   const onOpenChange = options.onOpenChange ?? null;
   const onHoverChange = options.onHoverChange ?? null;
   const onSubmenuChange = options.onSubmenuChange ?? null;
+  const onExternalNavigate =
+    typeof options.onExternalNavigate === 'function'
+      ? options.onExternalNavigate
+      : (url) => openRadialExternalUrl(url);
 
   function invalidateRectCache() {
     cachedSvgRect = null;
@@ -2372,7 +2412,7 @@ export function createCyberRadialMenuHUD(options = {}) {
     invalidateRectCache();
 
     if (open) {
-      // Spec 053 §5.3: Always reset to Root 4-Slice Menu on fresh open
+      // Always reset to Root Primary Menu on fresh open
       const needsRootRebuild =
         menuStack.length > 0 ||
         activeMenuId !== 'main' ||
@@ -2413,6 +2453,7 @@ export function createCyberRadialMenuHUD(options = {}) {
     } else {
       activeIndex = null;
       confirmingIndex = null;
+      pendingExternalNavigation = null;
       if (confirmTimer) {
         clearTimeout(confirmTimer);
         confirmTimer = null;
@@ -2518,11 +2559,23 @@ export function createCyberRadialMenuHUD(options = {}) {
       // Outside-ring click: dismisses menu cleanly at any depth
       controller.cancelDeadzone();
     } else if (hit.zone === 'sector') {
-      controller.selectIndex(hit.index);
+      controller.selectIndex(hit.index, { deferExternalNavigationToClick: true });
     }
   }
 
-  function selectIndex(index) {
+  function handleClick(e) {
+    e.stopPropagation();
+    if (pendingExternalNavigation && !pendingExternalNavigation.navigated) {
+      pendingExternalNavigation.navigated = true;
+      onExternalNavigate(
+        pendingExternalNavigation.url,
+        pendingExternalNavigation.item,
+        pendingExternalNavigation.index
+      );
+    }
+  }
+
+  function selectIndex(index, selectOpts = {}) {
     if (
       animationPhase === 'submenu-folding' ||
       index < 0 ||
@@ -2551,16 +2604,41 @@ export function createCyberRadialMenuHUD(options = {}) {
     activeIndex = index;
     render({ entering: false });
 
+    const externalHref =
+      selectedItem && typeof selectedItem.href === 'string' ? selectedItem.href.trim() : '';
+    const deferToClick = Boolean(selectOpts && selectOpts.deferExternalNavigationToClick);
+    if (externalHref) {
+      pendingExternalNavigation = {
+        url: externalHref,
+        item: selectedItem,
+        index,
+        navigated: false,
+      };
+      // Keyboard / direct selectIndex executes synchronously inside the triggering user gesture.
+      // Pointer clicks execute inside handleClick so Safari/Firefox popup blockers honor window.open.
+      if (!deferToClick) {
+        pendingExternalNavigation.navigated = true;
+        onExternalNavigate(externalHref, selectedItem, index);
+      }
+    } else {
+      pendingExternalNavigation = null;
+    }
+
     if (confirmTimer) {
       clearTimeout(confirmTimer);
     }
 
     confirmTimer = setTimeout(() => {
       confirmTimer = null;
+      const navEntry = pendingExternalNavigation;
+      pendingExternalNavigation = null;
       lastSelectedItem = selectedItem;
       setOpenState(false);
       onSelect?.(selectedItem, index);
       selectedItem?.action?.();
+      if (externalHref && (!navEntry || !navEntry.navigated)) {
+        onExternalNavigate(externalHref, selectedItem, index);
+      }
     }, SELECTION_CONFIRM_DURATION_MS);
   }
 
@@ -2602,7 +2680,7 @@ export function createCyberRadialMenuHUD(options = {}) {
   if (container) {
     container.addEventListener('pointermove', handlePointerMove);
     container.addEventListener('pointerdown', handlePointerDown);
-    container.addEventListener('click', (e) => e.stopPropagation());
+    container.addEventListener('click', handleClick);
     container.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   if (typeof window !== 'undefined') {
@@ -2672,6 +2750,7 @@ export function createCyberRadialMenuHUD(options = {}) {
       if (container) {
         container.removeEventListener('pointermove', handlePointerMove);
         container.removeEventListener('pointerdown', handlePointerDown);
+        container.removeEventListener('click', handleClick);
         container.innerHTML = '';
       }
     },

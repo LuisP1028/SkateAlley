@@ -80,7 +80,7 @@ import {
   resolvePolarHitSector,
   harmonizeEmblemPixelBuffer,
   renderRadialMenuSVGMarkup,
-} from './radial_menu_hud.js?v=047';
+} from './radial_menu_hud.js?v=073';
 import {
   buildHologramColumnsSystem,
   HOLO_COLUMNS_STORAGE_KEY,
@@ -5278,7 +5278,7 @@ const DEFAULT_INTRO_DIALOGUE_BOXES = Object.freeze([
   Object.freeze({
     id: 'card_07',
     title: '07 // MENU',
-    text: 'You can use the menu to leave a message in the alleyway for myself and others to see. You can also check out my GitHub, send me an email, or follow me on Twitter.\n\nOh and by the way, this conversation is generative. Do you have any questions for me?',
+    text: 'You can use the menu to leave a message in the alleyway for myself and others to see. You can also check out my GitHub or follow me on X.\n\nOh and by the way, this conversation is generative. Do you have any questions for me?',
     requires_question_prompt: true,
   }),
 ]);
@@ -25739,7 +25739,8 @@ async function initSandbox() {
       }
     },
     onSelect: (item, index) => {
-      if (isDesktopKeyIntroGatingActive()) {
+      const isExternalLinkItem = Boolean(item && typeof item.href === 'string' && item.href.trim());
+      if (!isExternalLinkItem && isDesktopKeyIntroGatingActive()) {
         sandbox.portfolioHUD?.pulseDesktopIntroGateNudge?.();
         return;
       }

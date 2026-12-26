@@ -802,44 +802,29 @@
         "source code",
         "contact"
       ],
-      "summary": "Luis's GitHub profile hosting his open-source ML tools, GraphRAG engines, generative pipelines, and WebGL experiments (accessible via the Freeman Alley radial menu).",
+      "summary": "Luis's GitHub profile (https://github.com/LuisP1028) hosting his open-source ML tools, GraphRAG engines, generative pipelines, and WebGL experiments (accessible via the Freeman Alley radial menu).",
       "attributes": {
+        "url": "https://github.com/LuisP1028",
         "access": "Freeman Alley Radial Menu (Key Q) -> GitHub"
-      },
-      "priority": 0.75
-    },
-    {
-      "id": "ContactChannel:email",
-      "type": "ContactChannel",
-      "label": "Direct Email Contact",
-      "aliases": [
-        "email",
-        "hire",
-        "recruiter",
-        "reach out",
-        "contact luis",
-        "job"
-      ],
-      "summary": "Direct email channel accessible from the Freeman Alley menu for engineering roles, collaborations, and founder outreach.",
-      "attributes": {
-        "access": "Freeman Alley Radial Menu (Key Q) -> Email"
       },
       "priority": 0.75
     },
     {
       "id": "ContactChannel:twitter",
       "type": "ContactChannel",
-      "label": "Luis's Twitter / X & LinkedIn",
+      "label": "Luis's X (Twitter)",
       "aliases": [
         "twitter",
+        "x",
         "x.com",
-        "linkedin",
+        "ChoppedXBT",
         "social",
         "follow"
       ],
-      "summary": "Luis's Twitter/X and LinkedIn channels (alongside his finetuned MF DOOM + philosophy Digital Twin social accounts), accessible from the Freeman Alley menu.",
+      "summary": "Luis's X (Twitter) profile (https://x.com/ChoppedXBT), accessible directly from the Freeman Alley radial menu.",
       "attributes": {
-        "access": "Freeman Alley Radial Menu (Key Q) -> Twitter / LinkedIn"
+        "url": "https://x.com/ChoppedXBT",
+        "access": "Freeman Alley Radial Menu (Key Q) -> X"
       },
       "priority": 0.74
     }
@@ -1242,21 +1227,14 @@
       "target": "ContactChannel:github",
       "relation": "REACHABLE_VIA",
       "weight": 0.82,
-      "evidence": "Visitors can check out Luis's GitHub via the Freeman Alley menu."
-    },
-    {
-      "source": "Person:luis",
-      "target": "ContactChannel:email",
-      "relation": "REACHABLE_VIA",
-      "weight": 0.82,
-      "evidence": "Visitors and recruiters can send Luis an email directly from the Freeman Alley menu."
+      "evidence": "Visitors can check out Luis's GitHub (https://github.com/LuisP1028) via the Freeman Alley menu."
     },
     {
       "source": "Person:luis",
       "target": "ContactChannel:twitter",
       "relation": "REACHABLE_VIA",
       "weight": 0.82,
-      "evidence": "Visitors can follow Luis on Twitter/X and LinkedIn via the Freeman Alley menu."
+      "evidence": "Visitors can follow Luis on X (https://x.com/ChoppedXBT) via the Freeman Alley menu."
     }
   ]
 }
